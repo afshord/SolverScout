@@ -140,16 +140,31 @@ def run_mealpy(evaluator: BudgetedEvaluator, solver_class, parameters: dict, *, 
         evaluator.evaluation_kind = "objective"
 
     termination_options = {
-        "max_epoch": parameters["epoch"],
+     "max_epoch": parameters["epoch"],
     }
 
-    if evaluator.request.phase == "main":
+    request = getattr(evaluator, "request", None)
+    trial = getattr(request, "trial", None)
+    numeric_execution = getattr(trial, "numeric_execution", None)
+    authorization = getattr(numeric_execution, "authorization", None)
+
+    is_qualification_run = (
+        getattr(authorization, "kind", None) in {"qualification_run", "job_certificate"}
+    )
+    is_legacy_trial = trial is not None and numeric_execution is None
+
+    if (
+        evaluator.request.phase == "main"
+        and not is_qualification_run
+        and not is_legacy_trial
+    ):
         termination_options.update({
             "max_early_stop": 20,
             "epsilon": 1e-10,
         })
 
     termination = Termination(**termination_options)
+
 
     model.solve(
         problem=problem,
