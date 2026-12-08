@@ -86,3 +86,99 @@ def test_real_mealpy_solver_stops_before_max_epoch():
 
     assert evaluator.calls > 0
     assert evaluator.calls < 100 * 20
+def test_compare_adaptive_and_fixed_stopping_on_sphere():
+    import math
+    from mealpy.swarm_based import PSO
+
+    class SphereEvaluator:
+        lower = [-5.0, -5.0]
+        upper = [5.0, 5.0]
+
+        def __init__(self, phase):
+            self.request = SimpleNamespace(phase=phase)
+            self.evaluation_kind = "objective"
+            self.calls = 0
+            self.best = float("inf")
+
+        def __call__(self, x):
+            self.calls += 1
+            score = sum(value * value for value in x)
+            self.best = min(self.best, score)
+            return score
+
+    results = {}
+
+    for phase in ("pilot", "main"):
+        evaluator = SphereEvaluator(phase)
+
+        run_mealpy(
+            evaluator,
+            PSO.OriginalPSO,
+            {"epoch": 100, "pop_size": 20},
+            seed=42,
+        )
+
+        results[phase] = (evaluator.calls, evaluator.best)
+
+    print(f"\nFixed:    evaluations={results['pilot'][0]}, best={results['pilot'][1]}")
+    print(f"Adaptive: evaluations={results['main'][0]}, best={results['main'][1]}")
+
+    assert results["main"][0] <= results["pilot"][0]
+    assert math.isfinite(results["main"][1])
+    assert math.isfinite(results["pilot"][1])
+def test_adaptive_stopping_on_difficult_landscapes():
+    from mealpy.swarm_based import PSO
+
+    benchmarks = {
+        "Rosenbrock": (
+            lambda x: sum(
+                100.0 * (x[i + 1] - x[i] ** 2) ** 2
+                + (1.0 - x[i]) ** 2
+                for i in range(len(x) - 1)
+            ),
+            [-5.0, -5.0],
+            [10.0, 10.0],
+        ),
+        "Rastrigin": (
+            lambda x: 10.0 * len(x) + sum(
+                value ** 2 - 10.0 * __import__("math").cos(2.0 * __import__("math").pi * value)
+                for value in x
+            ),
+            [-5.12, -5.12],
+            [5.12, 5.12],
+        ),
+    }
+
+    for name, (objective, lower, upper) in benchmarks.items():
+        results = {}
+
+        for phase in ("pilot", "main"):
+            class Evaluator:
+                def __init__(self):
+                    self.lower = lower
+                    self.upper = upper
+                    self.request = SimpleNamespace(phase=phase)
+                    self.evaluation_kind = "objective"
+                    self.calls = 0
+                    self.best = float("inf")
+
+                def __call__(self, x):
+                    self.calls += 1
+                    score = objective(x)
+                    self.best = min(self.best, score)
+                    return score
+
+            evaluator = Evaluator()
+
+            run_mealpy(
+                evaluator,
+                PSO.OriginalPSO,
+                {"epoch": 100, "pop_size": 20},
+                seed=42,
+            )
+
+            results[phase] = (evaluator.calls, evaluator.best)
+
+        print(f"\n{name}")
+        print(f"Fixed:    evaluations={results['pilot'][0]}, best={results['pilot'][1]}")
+        print(f"Adaptive: evaluations={results['main'][0]}, best={results['main'][1]}")
