@@ -59,3 +59,30 @@ def test_main_enables_early_stopping(monkeypatch):
         "max_early_stop": 20,
         "epsilon": 1e-10,
     }
+def test_real_mealpy_solver_stops_before_max_epoch():
+    from mealpy.swarm_based import PSO
+
+    class ConstantEvaluator:
+        lower = [-1.0, -1.0]
+        upper = [1.0, 1.0]
+        evaluation_kind = "objective"
+        request = SimpleNamespace(phase="main")
+
+        def __init__(self):
+            self.calls = 0
+
+        def __call__(self, x):
+            self.calls += 1
+            return 1.0
+
+    evaluator = ConstantEvaluator()
+
+    run_mealpy(
+        evaluator,
+        PSO.OriginalPSO,
+        {"epoch": 100, "pop_size": 20},
+        seed=42,
+    )
+
+    assert evaluator.calls > 0
+    assert evaluator.calls < 100 * 20
